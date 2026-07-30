@@ -209,6 +209,17 @@ module load_store_unit
   logic ld_valid_i;
   logic ld_translation_req;
   logic st_translation_req, cva6_st_translation_req, acc_st_translation_req;
+  // BUGFIX (LR-as-store): lr.w / lr.d are LOADS for address translation -- they need
+  // only read permission and, on a fault, a load-typed cause. decoder.sv routes ALL
+  // atomics through fu=STORE, so without this the MMU/PMP would permission-check and
+  // fault-type LR as a store (wrong STORE_PAGE_FAULT / write-permission). Force
+  // is_store=0 for LR on the translation+PMP permission/cause path only; SC and AMO
+  // stay stores and the datapath routing / reservation handling is unchanged.
+  // lsu_ctrl.operation is combinationally aligned with st_translation_req (store_unit
+  // vaddr_o = lsu_ctrl_i.vaddr, translation_req_o are pure functions of lsu_ctrl).
+  logic lsu_is_store_for_xlate;
+  assign lsu_is_store_for_xlate = st_translation_req &&
+      !(lsu_ctrl.operation == AMO_LRW || lsu_ctrl.operation == AMO_LRD);
   logic [CVA6Cfg.VLEN-1:0] ld_vaddr;
   logic [            31:0] ld_tinst;
   logic                    ld_hs_ld_st_inst;
@@ -284,7 +295,7 @@ module load_store_unit
         .lsu_req_i(translation_req),
         .lsu_vaddr_i(mmu_vaddr),
         .lsu_tinst_i(mmu_tinst),
-        .lsu_is_store_i(st_translation_req),
+        .lsu_is_store_i(lsu_is_store_for_xlate),
         .csr_hs_ld_st_inst_o(csr_hs_ld_st_inst_o),
         .lsu_dtlb_hit_o(dtlb_hit),  // send in the same cycle as the request
         .lsu_dtlb_ppn_o(dtlb_ppn),  // send in the same cycle as the request
@@ -394,7 +405,7 @@ module load_store_unit
       .lsu_paddr_i         (lsu_paddr),
       .lsu_vaddr_i         (mmu_vaddr),
       .lsu_exception_i     (pmp_exception),
-      .lsu_is_store_i      (st_translation_req),
+      .lsu_is_store_i      (lsu_is_store_for_xlate),
       .lsu_valid_o         (translation_valid),
       .lsu_paddr_o         (mmu_paddr),
       .lsu_exception_o     (mmu_exception),
