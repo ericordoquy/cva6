@@ -126,7 +126,13 @@ module pmp_data_if
     pmp_access_type = lsu_is_store_i ? riscv::ACCESS_WRITE : riscv::ACCESS_READ;
 
     // If translation is not enabled, check the paddr immediately against PMPs
-    if (lsu_valid_i && !data_allow_o) begin
+    // BUGFIX (CVA6 #3115 data path): a page fault (and an address-misaligned
+    // exception) has STRICTLY higher priority than a PMP/PMA access fault
+    // (RISC-V Priv, synchronous-exception priority). An unmapped VA never yields
+    // a physical address, so a PMP access fault on it is unreachable and must not
+    // override an already-pending translation exception. Mirror the instruction
+    // -fetch guard above (which PR #3137 added only for the fetch path).
+    if (lsu_valid_i && !data_allow_o && !lsu_exception_i.valid) begin
       lsu_exception_o.valid = 1'b1;
 
       if (CVA6Cfg.TvalEn) begin
